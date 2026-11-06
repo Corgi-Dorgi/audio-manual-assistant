@@ -10,7 +10,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 
@@ -56,6 +56,7 @@ def inline(t):
     t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"`([^`]+)`", r'<font color="#8a2d0f">\1</font>', t)
+    t = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<link href="\2" color="#1a5fb4">\1</link>', t)
     return t
 
 
@@ -135,6 +136,18 @@ while i < len(lines):
         story.append(box(Paragraph(inline(" ".join(buf)), note)))
         story.append(Spacer(1, 6))
         i = j
+        continue
+    m = re.fullmatch(r"!\[([^\]]*)\]\(([^)]+)\)", s)
+    if m:  # 이미지: md 파일 기준 상대 경로
+        path = os.path.join(os.path.dirname(os.path.abspath(SRC)), m.group(2))
+        img = Image(path)
+        scale = W / img.imageWidth
+        img.drawWidth, img.drawHeight = W, img.imageHeight * scale
+        story.append(img)
+        if m.group(1):
+            story.append(Paragraph(inline(m.group(1)), note))
+        story.append(Spacer(1, 6))
+        i += 1
         continue
     if s in ("", "---"):
         i += 1
