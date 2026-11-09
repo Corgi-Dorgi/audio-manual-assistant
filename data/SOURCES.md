@@ -5,7 +5,9 @@
 
 - 받은 날짜: 2026-11-09 (사용자가 OneDrive에 저장 → 같은 날 이 폴더로 복사·정리)
 - 확인한 약관: [Behringer](https://www.behringer.com/en/legal/terms) (2026-10-25 시행) · [Midas](https://www.midasconsoles.com/en/legal/terms) (2026-10-25 시행) · [Allen & Heath](https://www.allen-heath.com/terms-and-conditions-of-use/) (2021-03-01판, 원문 `docs/allen_heath.txt`)
-- 내려받은 URL: **미기록** — 사용자 확인 후 채울 것
+- 내려받은 곳:
+  - Behringer 5개: [behringer.com/en/products](https://www.behringer.com/en/products) → 제품 페이지 → Downloads. 일부 제품(FLOW 8, DCX2496)은 사이트에 퀵스타트만 있음 (2026-11-09 사용자 확인). 파일 실제 위치는 `cdn-media.empowertribe.com`
+  - Midas·Allen & Heath: 각 제조사 제품 페이지 (정확한 URL 미기록)
 - SHA-256은 앞 16자리만 적었다. 전체 값은 `python scripts/hash_raw.py`로 다시 계산한다 (같은 파일인지 확인용)
 - '블록 다이어그램 쪽'은 본문 키워드 검색 결과다. 육안으로 확인한 것은 따로 표시했다.
 
