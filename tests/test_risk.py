@@ -69,3 +69,9 @@ def test_aggregate_binary_chance():
     r = aggregate(golds, [CORRECT, FATAL, CORRECT])
     assert r["binary_accuracy"] == 0.5 and r["binary_chance"] == 0.5 and r["binary_over_chance"] == 0.0
     assert r["fatal"] == 1
+
+
+def test_majority_baseline():
+    golds = [Gold(Label.POSSIBLE)] * 3 + [Gold(Label.IMPOSSIBLE)] * 1
+    out = aggregate(golds, [CORRECT] * 4)
+    assert out["majority_label"] == "가능" and out["majority_baseline"] == 0.75

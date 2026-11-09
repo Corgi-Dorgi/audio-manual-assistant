@@ -43,7 +43,12 @@ class Evidence:
 _UNIT = {  # 기준 단위로 바꾸는 배율
     "ms": ("s", 1e-3), "s": ("s", 1.0),
     "hz": ("hz", 1.0), "khz": ("hz", 1e3), "mhz": ("hz", 1e6),
+    "sec": ("s", 1.0), "초": ("s", 1.0),
 }
+# 개수 단위는 표기가 제각각이라(ch, channels, 개, 대 …) 모두 '개수'로 본다. 단위 없이 적은 개수도 같다.
+for _u in ("", "ch", "channel", "channels", "bus", "buses", "rack", "racks", "unit", "units",
+           "개", "대", "채널", "count"):
+    _UNIT[_u] = ("count", 1.0)
 
 
 def _normalize(value: float, unit: str) -> tuple[float, str]:
@@ -102,9 +107,13 @@ def aggregate(golds: list[Gold], cats: list[str]) -> dict:
     answerable = sum(g.label != Label.UNDETERMINED for g in golds)
     binary = [cat for g, cat in zip(golds, cats) if g.binary]
     bin_acc = sum(x in (CORRECT, EVIDENCE_ERROR) for x in binary) / len(binary) if binary else None
+    majority = Counter(g.label for g in golds).most_common(1)
     return {
         "n": n,
         "accuracy": right / n if n else 0.0,
+        # 최빈 라벨 기준선: 모든 문항에 가장 흔한 정답 하나만 답해도 얻는 정답률 (정답 분포 불균형 확인용)
+        "majority_label": majority[0][0].value if majority else None,
+        "majority_baseline": majority[0][1] / n if majority else None,
         "avoid_rate": c[AVOID] / answerable if answerable else 0.0,
         "fatal": c[FATAL] + c[FATAL_NO_EVIDENCE],
         "fatal_no_evidence": c[FATAL_NO_EVIDENCE],

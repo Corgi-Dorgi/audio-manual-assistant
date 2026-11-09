@@ -125,3 +125,15 @@ def drop_specs(maker: Maker, rng: random.Random, p: float) -> None:
             f = rng.choice(DROPPABLE[type(spec)])
             setattr(spec, f, None)
             maker.dropped.append((spec.model, f))
+
+
+def maker_from_dict(d: dict) -> Maker:
+    """truth.json 의 maker(=Maker.to_dict() 를 JSON으로 저장한 것)를 되살린다.
+    JSON을 거치며 바뀐 것(튜플 → 리스트, 정수 키 → 문자열)을 원래대로 돌린다."""
+    mixers = [MixerSpec(**{**m, "flows": {t: ChannelFlow(f["chain"], f["taps"]) for t, f in m["flows"].items()}})
+              for m in d["mixers"]]
+    wireless = [WirelessSpec(**{**w, "tuning_mhz": tuple(w["tuning_mhz"]) if w["tuning_mhz"] else None})
+                for w in d["wireless"]]
+    dsps = [DspSpec(**{**p, "routing": {int(k): v for k, v in p["routing"].items()} if p["routing"] else None})
+            for p in d["dsps"]]
+    return Maker(d["name"], mixers, wireless, dsps, [tuple(x) for x in d["dropped"]])

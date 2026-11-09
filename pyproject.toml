@@ -12,6 +12,7 @@ dependencies = [
     "reportlab>=4",
     "pymupdf>=1.24",
     "requests>=2.31",
+    "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
@@ -19,7 +20,7 @@ dev = ["pytest>=8"]
 
 [tool.setuptools]
 package-dir = { "evalrag" = "src/evalrag", "domains" = "domains" }
-packages = ["evalrag", "evalrag.evaluate", "domains", "domains.audio"]
+packages = ["evalrag", "evalrag.evaluate", "evalrag.generate", "evalrag.retrieve", "evalrag.ingest", "domains", "domains.audio"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
