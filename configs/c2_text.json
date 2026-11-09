@@ -1,0 +1,3 @@
+{"name": "c2_text", "desc": "② 글만 RAG: hybrid-tbl(BM25 + bge-m3 RRF + 표 쪽 순위) 상위 3쪽, 표 칸 표시, 그림 무시",
+ "model": "qwen2.5:14b", "prompt": "answer_v1",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"}}

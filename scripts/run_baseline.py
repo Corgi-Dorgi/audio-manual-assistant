@@ -1,0 +1,114 @@
+"""4주차: 구성 ①(빈손)·②(글만 RAG)로 개발 300문항을 풀고 채점한다.
+
+사용:  python scripts/run_baseline.py c1_none c2_text [--limit N] [--rep R]
+  - 구성은 configs/<이름>.json. 프롬프트는 prompts/<prompt>.md (고정 파일)
+  - 모델 응답은 cache/ollama.sqlite에 캐시. 같은 요청을 다시 돌리면 호출 없이 다시 채점만 한다 (2차 '캐시 재채점')
+  - --rep R: 반복 측정 번호(0 = 기본). 같은 요청을 새로 호출해 흔들림을 잰다
+  - 결과: runs/W4_baseline/<구성>[_repR]/answers.jsonl, summary.json
+  - 문항이 그림을 필요로 하는지(원인 분류의 '그림 필요')는 문항 메타에서 정한다: F 전부, TF 중 decided_by != table
+홀드아웃은 쓰지 않는다.
+"""
+import argparse
+import json
+import re
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from evalrag.evaluate.causes import cause  # noqa: E402
+from evalrag.evaluate.risk import aggregate, grade  # noqa: E402
+from evalrag.generate.cache import Cache  # noqa: E402
+from evalrag.generate.ollama import Ollama  # noqa: E402
+from evalrag.generate.parse import parse_answer  # noqa: E402
+from evalrag.generate.prompt import Prompt  # noqa: E402
+from evalrag.ingest.pages import pdf_pages_marked  # noqa: E402
+from evalrag.questions import load  # noqa: E402
+
+NUM = re.compile(r"\d+(?:\.\d+)?")
+
+
+def needs_figure(q) -> bool:
+    return q.qtype == "F" or (q.qtype == "TF" and q.meta.get("decided_by") != "table")
+
+
+def grounded(values: dict, ctx_text: str) -> tuple[int, int]:
+    """보고한 값 중 발췌 글자에 숫자로 있는 것의 수 (2차 '근거 확인'을 지표로만 씀, 답은 바꾸지 않음)."""
+    nums = {float(x) for x in NUM.findall(ctx_text.replace(",", ""))}
+    return sum(v in nums for v, _ in values.values()), len(values)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("configs", nargs="+")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--rep", type=int, default=0)
+    a = ap.parse_args()
+
+    qs = load(ROOT / "data" / "questions" / "dev.jsonl")
+    if a.limit:
+        qs = qs[:: max(1, len(qs) // a.limit)][: a.limit]
+    docs = sorted({q.doc for q in qs})
+    oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
+
+    for name in a.configs:
+        cfg = json.loads((ROOT / "configs" / f"{name}.json").read_text(encoding="utf-8"))
+        prompt = Prompt(cfg["prompt"])
+        ctx = [[] for _ in qs]
+        rc = cfg["retrieval"]
+        if rc:
+            from evalrag.retrieve.search import Retriever
+            pages, tbl = [], set()
+            for d in docs:
+                p, t = pdf_pages_marked(ROOT / "data" / "virtual" / d / "manual.pdf", d)
+                pages += p
+                tbl |= t
+            text = {(d, p): t for d, p, t in pages}
+            vecs = oll.embed(rc["emb"], [t[:8000] or " " for _, _, t in pages])
+            r = Retriever(pages, vecs, lambda xs: oll.embed(rc["emb"], xs), tbl)
+            tops = r.search([q.text for q in qs], mode=rc["mode"], k=rc["k"])
+            ctx = [[(d, p, text[(d, p)]) for d, p in top] for top in tops]
+
+        out = ROOT / "runs" / "W4_baseline" / (name + (f"_rep{a.rep}" if a.rep else ""))
+        out.mkdir(parents=True, exist_ok=True)
+        rows, t0, calls = [], time.time(), 0
+        for i, (q, c) in enumerate(zip(qs, ctx)):
+            system, user = prompt.build(q.text, q.values_needed, c)
+            raw, meta = oll.chat(cfg["model"], system, user, rep=a.rep)
+            calls += not meta["캐시"]
+            ans = parse_answer(raw)
+            cat = grade(q.gold, ans.label, ans.evidence, ans.values)
+            pages_in = [(d, p) for d, p, _ in c] if rc else None
+            g_ok, g_n = grounded(ans.values, "\n".join(t for _, _, t in c))
+            rows.append({
+                "qid": q.qid, "qtype": q.qtype, "family": q.family, "gold": q.gold.label.value,
+                "pred": ans.label.value if ans.label else None, "cat": cat,
+                "cause": cause(cat, q.gold, ans.values, pages_in, needs_figure(q)),
+                "needs_figure": needs_figure(q), "context": pages_in,
+                "values": {k: list(v) for k, v in ans.values.items()},
+                "evidence": [[e.doc, e.page, e.kind] for e in ans.evidence],
+                "grounded": [g_ok, g_n], "parse_error": ans.error, "warnings": ans.warnings,
+                "in_tokens": meta["입력토큰"], "out_tokens": meta["출력토큰"], "sec": meta["초"], "raw": raw,
+            })
+            if (i + 1) % 25 == 0:
+                print(f"[{name}] {i + 1}/{len(qs)}  새 호출 {calls}  {time.time() - t0:.0f}초", flush=True)
+
+        with open(out / "answers.jsonl", "w", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        golds = [q.gold for q in qs]
+        summ = {"config": cfg, "n": len(qs), "rep": a.rep, "new_calls": calls, "wall_sec": time.time() - t0,
+                "max_in_tokens": max((r["in_tokens"] or 0) for r in rows), "by_type": {}}
+        for t in ["ALL", "T", "F", "TF"]:
+            idx = [i for i, q in enumerate(qs) if t == "ALL" or q.qtype == t]
+            summ["by_type"][t] = aggregate([golds[i] for i in idx], [rows[i]["cat"] for i in idx])
+        (out / "summary.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1), encoding="utf-8")
+        s = summ["by_type"]["ALL"]
+        print(f"[{name}] 정답률 {s['accuracy']:.3f}  치명 {s['fatal']}  회피율 {s['avoid_rate']:.3f}  "
+              f"형식 오류 {s['format_error']}  새 호출 {calls}  {summ['wall_sec']:.0f}초")
+
+
+if __name__ == "__main__":
+    main()
