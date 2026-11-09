@@ -35,8 +35,8 @@ DEV_STYLES = ("S1", "S2", "S3")
 HOLDOUT_STYLES = ("H2",)
 
 LEGEND = {
-    "symbol": "●  pre-fader 송출     ○  post-fader 송출",
-    "dash": "- - -  pre-fader 송출     ───  post-fader 송출",
+    "symbol": "●  pre-fader send     ○  post-fader send",
+    "dash": "- - -  pre-fader send     ───  post-fader send",
     "abbrev": "PF = pre-fader tap,  AF = after-fader tap",
 }
 

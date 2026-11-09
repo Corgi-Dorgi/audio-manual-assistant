@@ -1,0 +1,12 @@
+{
+  "_note": "개발 세트만 시드를 둔다. 홀드아웃 시드는 생성 때 무작위로 정해 data/holdout/SEEDS.json(git 제외)에만 남긴다.",
+  "dev": [
+    {"name": "Corvane Audio", "seed": 101},
+    {"name": "Hollin Pro", "seed": 202},
+    {"name": "Brisa Sonics", "seed": 303}
+  ],
+  "holdout": {
+    "H1": {"name": "Tessalt", "styles": "dev", "purpose": "처음 보는 제조사"},
+    "H2": {"name": "Marrow & Finch", "styles": "holdout", "purpose": "처음 보는 제조사 + 처음 보는 흐름도 양식"}
+  }
+}
