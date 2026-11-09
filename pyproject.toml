@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audio-manual-assistant"
+version = "0.1.0"
+description = "3차 A: 음향 장비 매뉴얼 멀티모달 RAG 판정 평가"
+requires-python = ">=3.11"
+dependencies = [
+    "pillow>=10",
+    "reportlab>=4",
+    "pymupdf>=1.24",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+package-dir = { "evalrag" = "src/evalrag", "domains" = "domains" }
+packages = ["evalrag", "evalrag.evaluate", "domains", "domains.audio"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
