@@ -106,7 +106,12 @@ def table(rows):
 
 
 story = []
-lines = open(SRC, encoding="utf-8").read().splitlines()
+# 맑은 고딕에 글리프가 없어 빈칸으로 나오는 문자를 바꾼다 (2026-11-09: −, ≈ 누락 확인)
+MISSING_GLYPHS = {"−": "-", "≈": "~", "≤": "<=", "≥": ">="}
+_text = open(SRC, encoding="utf-8").read()
+for _bad, _good in MISSING_GLYPHS.items():
+    _text = _text.replace(_bad, _good)
+lines = _text.splitlines()
 i = 0
 while i < len(lines):
     ln = lines[i]
@@ -141,8 +146,8 @@ while i < len(lines):
     if m:  # 이미지: md 파일 기준 상대 경로
         path = os.path.join(os.path.dirname(os.path.abspath(SRC)), m.group(2))
         img = Image(path)
-        scale = W / img.imageWidth
-        img.drawWidth, img.drawHeight = W, img.imageHeight * scale
+        scale = min(W / img.imageWidth, 400 / img.imageHeight)  # 높이는 약 140mm까지
+        img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
         story.append(img)
         if m.group(1):
             story.append(Paragraph(inline(m.group(1)), note))
