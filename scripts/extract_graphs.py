@@ -1,6 +1,7 @@
 """6주차 ⑤: 개발 매뉴얼의 그림 쪽에서 신호 흐름도를 그래프 JSON으로 뽑는다(색인 때 1회). 이어서 그래프 추출 정확도를 잰다.
 
-사용:  python scripts/extract_graphs.py [--crop]
+사용:  python scripts/extract_graphs.py [--crop] [--rep R]
+  - --rep R: 반복 측정 번호(0 = 기본). 같은 요청을 새로 호출해 graph_v1[_crop]_repR에 따로 둔다 (7주차)
   - (a) 기본: 쪽 전체 이미지 한 장에서 그 쪽의 흐름도를 모두 뽑는다. (b) --crop: 그림 영역마다 잘라 3배 확대해 따로 뽑는다.
   - 결과: runs/W6/graphs/graph_v1[_crop]/<문서>.json  {쪽: [{device, title, chain, after}]}, _raw.json(모델 출력)
   - 정확도: runs/W6/graphs/graph_v1[_crop]/accuracy.json, 표는 standard output.
@@ -74,8 +75,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prompt", default="graph_v1")
     ap.add_argument("--crop", action="store_true")
+    ap.add_argument("--rep", type=int, default=0)
     a = ap.parse_args()
-    name = a.prompt + ("_crop" if a.crop else "")
+    name = a.prompt + ("_crop" if a.crop else "") + (f"_rep{a.rep}" if a.rep else "")
     p = Prompt(a.prompt)
     oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
     out = ROOT / "runs" / "W6" / "graphs" / name
@@ -89,7 +91,7 @@ def main():
             res[page] = []
             for j, im in enumerate(ims):
                 text, meta = oll.chat(VLM, p.system, p.user.format(doc=d, page=page), images=[im], json_mode=True,
-                                      options=VLM_OPTS)
+                                      options=VLM_OPTS, rep=a.rep)
                 raws[f"{d}|{page}|{j}"] = text
                 res[page] += parse_graphs(text)
                 print(f"{d} p.{page}#{j}: {meta['초'] or 0:.1f}초 캐시={meta['캐시']}", flush=True)

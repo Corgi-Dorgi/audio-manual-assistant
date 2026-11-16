@@ -66,7 +66,8 @@ def figure_stage(fig, qs, ctx, docs, oll, rep):
     from domains.audio import figread
     items, recs, calls = {}, {}, 0
     if fig["mode"] == "graph":           # ⑤: 색인 때 뽑아 둔 그래프에서 코드가 계산 (scripts/extract_graphs.py)
-        graphs = figread.load_graphs(fig["graphs"], docs)
+        # 반복 측정이면 색인 때 그래프 추출도 같은 번호로 다시 한 것을 쓴다 (extract_graphs.py --rep)
+        graphs = figread.load_graphs(fig["graphs"] + (f"_rep{rep}" if rep else ""), docs)
         for q, c in zip(qs, ctx):
             if "fig" in q.meta:
                 it, recs[q.qid] = figread.graph_item(q, graphs, [(d, p) for d, p, _ in c])
