@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
-from domains.audio.decide import asked_device, decide, read_items  # noqa: E402
+from domains.audio.decide import FIG, asked_device, decide, read_items  # noqa: E402
 from evalrag.evaluate.causes import cause  # noqa: E402
 from evalrag.generate.extract import filter_device, name_on_page, parse_items  # noqa: E402
 from evalrag.evaluate.risk import aggregate, grade  # noqa: E402
@@ -46,14 +46,54 @@ def grounded(values: dict, ctx_text: str) -> tuple[int, int]:
     return sum(v in nums for v, _ in values.values()), len(values)
 
 
-def answer_code(q, raw):
-    """코드 판정: (라벨 또는 None, 근거, 값, 형식 오류 사유, 경고, 버린 항목)."""
+def answer_code(q, raw, fig_items=None):
+    """코드 판정: (라벨 또는 None, 근거, 값, 형식 오류 사유, 경고, 버린 항목).
+    fig_items가 있으면(④c·⑤) 14b가 적은 그림 항목을 버리고 그림에서 읽은 항목으로 바꾼다."""
     items, err, warn = parse_items(raw)
     if items is None:
         return None, [], {}, err, warn, []
+    if fig_items is not None:
+        items = [it for it in items if it.name != FIG] + fig_items
     kept, dropped = filter_device(items, asked_device(q))
     d = decide(q, kept)
     return d.label, d.evidence, d.values, None, warn, dropped
+
+
+def figure_stage(fig, qs, ctx, docs, oll, rep):
+    """그림 항목: {qid: [Item]}, 기록 {qid: …}, 새 호출 수. fig = 구성의 "figure" (없으면 빈 결과)."""
+    if not fig:
+        return {}, {}, 0
+    from domains.audio import figread
+    items, recs, calls = {}, {}, 0
+    if fig["mode"] == "graph":           # ⑤: 색인 때 뽑아 둔 그래프에서 코드가 계산 (scripts/extract_graphs.py)
+        graphs = figread.load_graphs(fig["graphs"], docs)
+        for q, c in zip(qs, ctx):
+            if "fig" in q.meta:
+                it, recs[q.qid] = figread.graph_item(q, graphs, [(d, p) for d, p, _ in c])
+                items[q.qid] = [it] if it else []
+        return items, recs, 0
+    from evalrag.ingest.figures import figure_crops, figure_pages   # ④c: 검색된 그림 쪽 이미지를 비전 모델에 직접
+    imgs = {}
+    for d in docs:
+        pdf = ROOT / "data" / "virtual" / d / "manual.pdf"
+        src = figure_crops(pdf) if fig["input"] == "crop" else {k: [v] for k, v in figure_pages(pdf).items()}
+        imgs |= {(d, p): v for p, v in src.items()}
+    prompt = Prompt(fig["prompt"])
+    for i, (q, c) in enumerate(zip(qs, ctx)):
+        if "fig" not in q.meta:
+            continue
+        ims = [(d, p, b) for d, p, _ in c for b in imgs.get((d, p), [])]
+        if not ims:
+            items[q.qid], recs[q.qid] = [], {"images": 0}
+            continue
+        system, user, bs = figread.figread_request(q, ims, prompt)
+        raw, meta = oll.chat(figread.VLM, system, user, images=bs, options=figread.VLM_OPTS, rep=rep)
+        calls += not meta["캐시"]
+        items[q.qid] = figread.image_items(raw)
+        recs[q.qid] = {"images": len(ims), "raw": raw, "sec": meta["초"], "in_tokens": meta["입력토큰"]}
+        if len(recs) % 25 == 0:
+            print(f"  그림 읽기 {len(recs)}  새 호출 {calls}", flush=True)
+    return items, recs, calls
 
 
 def main():
@@ -97,12 +137,16 @@ def main():
         out = ROOT / "runs" / cfg.get("run_dir", "W4_baseline") / (name + (f"_rep{a.rep}" if a.rep else ""))
         out.mkdir(parents=True, exist_ok=True)
         rows, t0, calls = [], time.time(), 0
+        # 6주차 ④c·⑤: 그림 항목을 그림에서 읽는다. 비전 모델 호출을 14b 호출보다 먼저 몰아서 한다(모델 전환 줄이기)
+        fig_items, fig_rec, fig_calls = figure_stage(cfg.get("figure"), qs, ctx, docs, oll, a.rep)
+        calls += fig_calls
+        reads_fig = bool(cfg.get("figure") or (rc or {}).get("captions"))
         for i, (q, c) in enumerate(zip(qs, ctx)):
             system, user = prompt.build(q.text, read_items(q) if code else q.values_needed, c)
             raw, meta = oll.chat(cfg["model"], system, user, rep=a.rep)
             calls += not meta["캐시"]
             if code:
-                label, evidence, values, err, warn, dropped = answer_code(q, raw)
+                label, evidence, values, err, warn, dropped = answer_code(q, raw, fig_items.get(q.qid))
             else:
                 ans = parse_answer(raw)
                 label, evidence, values, err, warn, dropped = (ans.label, ans.evidence, ans.values,
@@ -115,7 +159,8 @@ def main():
             rows.append({
                 "qid": q.qid, "qtype": q.qtype, "family": q.family, "gold": q.gold.label.value,
                 "pred": label.value if label else None, "cat": cat,
-                "cause": cause(cat, q.gold, values, pages_in, needs_figure(q), code_judged=code),
+                "cause": cause(cat, q.gold, values, pages_in, needs_figure(q), code_judged=code,
+                               reads_figure=reads_fig),
                 "needs_figure": needs_figure(q), "context": pages_in,
                 "values": {k: list(v) for k, v in values.items()},
                 "evidence": [[e.doc, e.page, e.kind] for e in evidence],
@@ -123,7 +168,7 @@ def main():
                 # 근거 쪽에 질문 장비 이름이 [있음, 없음, 글자 없는 쪽]. ②에서는 지표로만 쓰고 답은 바꾸지 않는다
                 "ev_device": [on.count(True), on.count(False), on.count(None)],
                 "dropped": [[it.device, it.name, it.value] for it in dropped],
-                "parse_error": err, "warnings": warn,
+                "parse_error": err, "warnings": warn, "figure": fig_rec.get(q.qid),
                 "in_tokens": meta["입력토큰"], "out_tokens": meta["출력토큰"], "sec": meta["초"], "raw": raw,
             })
             if (i + 1) % 25 == 0:

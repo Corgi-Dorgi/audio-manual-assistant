@@ -1,0 +1,4 @@
+{"name": "c4c_image_crop", "desc": "④c(b) 그림 직접 RAG + 코드 판정, 그림 영역만 잘라 3배 확대한 이미지 (입력 방식 비교)",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W6",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"},
+ "figure": {"mode": "image", "input": "crop", "prompt": "figread_v1"}}

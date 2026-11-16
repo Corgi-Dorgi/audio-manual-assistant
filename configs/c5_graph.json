@@ -1,0 +1,4 @@
+{"name": "c5_graph", "desc": "⑤ 구조 추출 + 코드 판정: 색인 때 흐름도를 그래프 JSON으로 추출(쪽 전체), 그림 조건은 코드가 그래프로 계산. 표 값은 ②c와 같음",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W6",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"},
+ "figure": {"mode": "graph", "graphs": "graph_v1"}}

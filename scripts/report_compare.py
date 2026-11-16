@@ -25,7 +25,11 @@ STEPS = [("c1_none", "c2_text", "검색 효과 (① → ②)"),
          ("c2c_text", "c3c_caption", "그림 효과: 캡션 (②c → ③c)"),
          ("c3c_caption", "c3c_caption_crop", "입력 방식: 쪽 전체 → 그림 확대 (③c)"),
          ("c2c_text", "c4c_image", "그림 효과: 이미지 (②c → ④c)"),
-         ("c2c_text", "c5_graph", "그림 효과: 그래프 추출 (②c → ⑤)")]
+         ("c2c_text", "c5_graph", "그림 효과: 그래프 추출 (②c → ⑤)"),
+         ("c2c_text", "c4c_image_crop", "그림 효과: 이미지·확대 (②c → ④c b)"),
+         ("c2c_text", "c5_graph_crop", "그림 효과: 그래프·확대 (②c → ⑤ b)"),
+         ("c4c_image", "c4c_image_crop", "입력 방식: 쪽 전체 → 그림 확대 (④c)"),
+         ("c5_graph", "c5_graph_crop", "입력 방식: 쪽 전체 → 그림 확대 (⑤)")]
 
 
 def pct(x):

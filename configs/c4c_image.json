@@ -1,0 +1,4 @@
+{"name": "c4c_image", "desc": "④c 그림 직접 RAG + 코드 판정: 표 값은 ②c와 같은 14b 추출, 그림 조건은 검색된 그림 쪽 이미지(쪽 전체 150dpi)를 비전 모델이 직접 읽음",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W6",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"},
+ "figure": {"mode": "image", "input": "page", "prompt": "figread_v1"}}

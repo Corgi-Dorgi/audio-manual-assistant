@@ -1,0 +1,111 @@
+"""6주차 ⑤: 개발 매뉴얼의 그림 쪽에서 신호 흐름도를 그래프 JSON으로 뽑는다(색인 때 1회). 이어서 그래프 추출 정확도를 잰다.
+
+사용:  python scripts/extract_graphs.py [--crop]
+  - (a) 기본: 쪽 전체 이미지 한 장에서 그 쪽의 흐름도를 모두 뽑는다. (b) --crop: 그림 영역마다 잘라 3배 확대해 따로 뽑는다.
+  - 결과: runs/W6/graphs/graph_v1[_crop]/<문서>.json  {쪽: [{device, title, chain, after}]}, _raw.json(모델 출력)
+  - 정확도: runs/W6/graphs/graph_v1[_crop]/accuracy.json, 표는 standard output.
+    정답 그래프(개발 truth.json)와 비교. 간선 = 본선 이웃 쌍 + (갈라지는 지점 앞 블록 → 송출). 탭 위치까지 맞아야 일치.
+    양식(S1 글자·S2 기호·S3 선 종류)별로도 낸다 (점검표 5).
+홀드아웃은 쓰지 않는다.
+"""
+import argparse
+import json
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
+
+from domains.audio.figread import VLM, VLM_OPTS, _title_ok, parse_graphs  # noqa: E402
+from evalrag.generate.cache import Cache  # noqa: E402
+from evalrag.generate.extract import same_device  # noqa: E402
+from evalrag.generate.ollama import Ollama  # noqa: E402
+from evalrag.generate.prompt import Prompt  # noqa: E402
+from evalrag.ingest.figures import figure_crops, figure_pages  # noqa: E402
+
+DEV_DOCS = ["brisa_sonics", "corvane_audio", "hollin_pro"]
+
+
+def edges(chain, after):
+    up = [b.strip().upper() for b in chain]
+    e = {(a, b) for a, b in zip(up, up[1:])}
+    return e | {((v or "").strip().upper(), k.strip().upper()) for k, v in after.items()}
+
+
+def accuracy(name):
+    rows, by = [], defaultdict(lambda: defaultdict(int))
+    for d in DEV_DOCS:
+        truth = json.loads((ROOT / "data" / "virtual" / d / "truth.json").read_text(encoding="utf-8"))
+        got = json.loads((ROOT / "runs" / "W6" / "graphs" / name / f"{d}.json").read_text(encoding="utf-8"))
+        flows = {(m["model"], t): f for m in truth["maker"]["mixers"] for t, f in m["flows"].items()}
+        for fig in truth["figures"]:
+            f = flows[(fig["model"], fig["title"])]
+            t_after = {s: f["chain"][k] for s, k in f["taps"].items()}
+            te = edges(f["chain"], t_after)
+            cand = [g for g in got.get(str(fig["page"]), [])
+                    if same_device(f"{g['device']} {g['title']}", fig["model"]) and _title_ok(f"{g['device']} {g['title']}", fig["title"])]
+            g = cand[0] if cand else None
+            ge = edges(g["chain"], g["after"]) if g else set()
+            taps_ok = sum(g is not None and (g["after"].get(s) or "").strip().upper() == b for s, b in t_after.items())
+            r = {"doc": d, "figure": fig["key"], "style": fig["style"], "found": g is not None,
+                 "tp": len(te & ge), "fn": len(te - ge), "fp": len(ge - te),
+                 "chain_exact": bool(g) and [b.strip().upper() for b in g["chain"]] == f["chain"],
+                 "taps_ok": taps_ok, "taps_n": len(t_after)}
+            rows.append(r)
+            for key in (fig["style"], "ALL"):
+                for k in ("tp", "fn", "fp", "taps_ok", "taps_n"):
+                    by[key][k] += r[k]
+                by[key]["n"] += 1
+                by[key]["found"] += r["found"]
+                by[key]["chain_exact"] += r["chain_exact"]
+    table = {}
+    for k, v in sorted(by.items()):
+        table[k] = {"figures": v["n"], "found": v["found"], "chain_exact": v["chain_exact"],
+                    "recall": v["tp"] / (v["tp"] + v["fn"]) if v["tp"] + v["fn"] else None,
+                    "precision": v["tp"] / (v["tp"] + v["fp"]) if v["tp"] + v["fp"] else None,
+                    "tap_acc": v["taps_ok"] / v["taps_n"] if v["taps_n"] else None}
+    return table, rows
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--prompt", default="graph_v1")
+    ap.add_argument("--crop", action="store_true")
+    a = ap.parse_args()
+    name = a.prompt + ("_crop" if a.crop else "")
+    p = Prompt(a.prompt)
+    oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
+    out = ROOT / "runs" / "W6" / "graphs" / name
+    out.mkdir(parents=True, exist_ok=True)
+    t0, raws = time.time(), {}
+    for d in DEV_DOCS:
+        pdf = ROOT / "data" / "virtual" / d / "manual.pdf"
+        imgs = figure_crops(pdf) if a.crop else {k: [v] for k, v in figure_pages(pdf).items()}
+        res = {}
+        for page, ims in sorted(imgs.items()):
+            res[page] = []
+            for j, im in enumerate(ims):
+                text, meta = oll.chat(VLM, p.system, p.user.format(doc=d, page=page), images=[im], json_mode=True,
+                                      options=VLM_OPTS)
+                raws[f"{d}|{page}|{j}"] = text
+                res[page] += parse_graphs(text)
+                print(f"{d} p.{page}#{j}: {meta['초'] or 0:.1f}초 캐시={meta['캐시']}", flush=True)
+        (out / f"{d}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "_raw.json").write_text(json.dumps(raws, ensure_ascii=False, indent=1), encoding="utf-8")
+    table, rows = accuracy(name)
+    (out / "accuracy.json").write_text(json.dumps({"table": table, "rows": rows}, ensure_ascii=False, indent=1),
+                                       encoding="utf-8")
+    print(f"{time.time() - t0:.0f}초")
+    print("| 추출 | 양식 | 그림 | 찾음 | 본선 완전 일치 | 간선 재현율 | 간선 정밀도 | 탭 위치 정확도 |")
+    print("|---|---|---|---|---|---|---|---|")
+    for k, v in table.items():
+        f = lambda x: "–" if x is None else f"{100 * x:.1f}"
+        print(f"| {name} | {k} | {v['figures']} | {v['found']} | {v['chain_exact']} | {f(v['recall'])} | "
+              f"{f(v['precision'])} | {f(v['tap_acc'])} |")
+
+
+if __name__ == "__main__":
+    main()

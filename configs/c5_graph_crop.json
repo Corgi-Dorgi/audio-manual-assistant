@@ -1,0 +1,4 @@
+{"name": "c5_graph_crop", "desc": "⑤(b) 구조 추출 + 코드 판정, 그래프를 그림 영역 확대 이미지에서 추출 (입력 방식 비교)",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W6",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"},
+ "figure": {"mode": "graph", "graphs": "graph_v1_crop"}}
