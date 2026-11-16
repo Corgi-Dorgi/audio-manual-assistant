@@ -7,6 +7,9 @@
   지어냄      정답이 판정 불가(사양 없음)인데 사양이 있는 것처럼 판정함
   읽기 실패    판정에 필요한 사양 값을 빠뜨리거나 틀리게 읽음
   판단 실패    값은 모두 맞게 읽었는데 라벨이 틀림 (규칙 적용 실패)
+코드 판정 구성(code_judged=True, ②c부터)에서는 라벨을 코드가 계산하므로 판단 실패가 생길 수 없다.
+값이 모두 맞는데 틀렸다면 정답 값에 없는 참·거짓 항목(경로표의 경로 등)을 잘못 읽은 것이므로 '읽기 실패'로 센다.
+(코드 판정 규칙 자체는 tests/test_code_judge.py가 정답 값으로 300문항 정답을 모두 재현하는지로 확인한다.)
 """
 from __future__ import annotations
 
@@ -17,7 +20,7 @@ CAUSES = ["형식", "발췌 없음", "검색 실패", "그림 필요", "지어�
 
 
 def cause(cat: str, gold: Gold, values: dict, context_pages: list[tuple[str, int]] | None,
-          needs_figure: bool) -> str | None:
+          needs_figure: bool, code_judged: bool = False) -> str | None:
     """정답이면 None. context_pages가 None이면 검색 없는 구성."""
     if cat in (CORRECT, EVIDENCE_ERROR):
         return None
@@ -34,4 +37,4 @@ def cause(cat: str, gold: Gold, values: dict, context_pages: list[tuple[str, int
     for name, (gv, gu, integer) in gold.values.items():
         if name not in values or not value_matches((gv, gu), values[name], integer):
             return "읽기 실패"
-    return "판단 실패"
+    return "읽기 실패" if code_judged else "판단 실패"

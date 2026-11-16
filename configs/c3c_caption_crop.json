@@ -1,0 +1,3 @@
+{"name": "c3c_caption_crop", "desc": "③c(b) 그림 캡션 RAG + 코드 판정, 캡션 입력을 그림 영역만 잘라 3배 확대한 이미지로 (계획서 2.3 입력 방식 비교). 나머지는 c3c_caption과 같음",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W5",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3", "captions": "caption_v1_crop"}}

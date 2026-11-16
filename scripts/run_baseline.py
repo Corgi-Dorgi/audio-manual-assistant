@@ -1,10 +1,13 @@
-"""4주차: 구성 ①(빈손)·②(글만 RAG)로 개발 300문항을 풀고 채점한다.
+"""개발 300문항을 구성별로 풀고 채점한다. 4주차 ①(빈손)·②(글만 RAG), 5주차 ②c(글만 RAG + 코드 판정).
 
-사용:  python scripts/run_baseline.py c1_none c2_text [--limit N] [--rep R]
+사용:  python scripts/run_baseline.py c1_none c2_text c2c_text [--limit N] [--rep R]
+  - 판정 방식은 구성의 "judge": "llm"(모델이 라벨을 냄, ①·②) | "code"(모델은 {장비명, 값, 쪽}만 읽고 라벨은
+    domains/audio/decide.py가 계산, ②c부터). 코드 판정에서는 질문한 장비와 이름이 다른 항목을 버린다.
+  - 모든 구성에서 '근거로 적은 쪽에 질문 장비 이름이 있는가'를 지표로 남긴다 (②에서는 답을 바꾸지 않음)
   - 구성은 configs/<이름>.json. 프롬프트는 prompts/<prompt>.md (고정 파일)
   - 모델 응답은 cache/ollama.sqlite에 캐시. 같은 요청을 다시 돌리면 호출 없이 다시 채점만 한다 (2차 '캐시 재채점')
   - --rep R: 반복 측정 번호(0 = 기본). 같은 요청을 새로 호출해 흔들림을 잰다
-  - 결과: runs/W4_baseline/<구성>[_repR]/answers.jsonl, summary.json
+  - 결과: runs/<구성의 run_dir, 기본 W4_baseline>/<구성>[_repR]/answers.jsonl, summary.json
   - 문항이 그림을 필요로 하는지(원인 분류의 '그림 필요')는 문항 메타에서 정한다: F 전부, TF 중 decided_by != table
 홀드아웃은 쓰지 않는다.
 """
@@ -16,9 +19,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+from domains.audio.decide import asked_device, decide, read_items  # noqa: E402
 from evalrag.evaluate.causes import cause  # noqa: E402
+from evalrag.generate.extract import filter_device, name_on_page, parse_items  # noqa: E402
 from evalrag.evaluate.risk import aggregate, grade  # noqa: E402
 from evalrag.generate.cache import Cache  # noqa: E402
 from evalrag.generate.ollama import Ollama  # noqa: E402
@@ -40,6 +46,16 @@ def grounded(values: dict, ctx_text: str) -> tuple[int, int]:
     return sum(v in nums for v, _ in values.values()), len(values)
 
 
+def answer_code(q, raw):
+    """코드 판정: (라벨 또는 None, 근거, 값, 형식 오류 사유, 경고, 버린 항목)."""
+    items, err, warn = parse_items(raw)
+    if items is None:
+        return None, [], {}, err, warn, []
+    kept, dropped = filter_device(items, asked_device(q))
+    d = decide(q, kept)
+    return d.label, d.evidence, d.values, None, warn, dropped
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("configs", nargs="+")
@@ -56,7 +72,8 @@ def main():
     for name in a.configs:
         cfg = json.loads((ROOT / "configs" / f"{name}.json").read_text(encoding="utf-8"))
         prompt = Prompt(cfg["prompt"])
-        ctx = [[] for _ in qs]
+        code = cfg.get("judge", "llm") == "code"
+        ctx, text = [[] for _ in qs], {}
         rc = cfg["retrieval"]
         if rc:
             from evalrag.retrieve.search import Retriever
@@ -65,31 +82,48 @@ def main():
                 p, t = pdf_pages_marked(ROOT / "data" / "virtual" / d / "manual.pdf", d)
                 pages += p
                 tbl |= t
+            if rc.get("captions"):   # ③c: 그림 쪽 글자 뒤에 캡션을 붙여 색인·발췌 (scripts/caption_figures.py가 먼저 만듦)
+                caps = {}
+                for d in docs:
+                    f = ROOT / "runs" / "W5" / "captions" / rc["captions"] / f"{d}.json"
+                    caps |= {(d, int(k)): v for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
+                pages = [(d, p, t + (f"\n[그림 설명]\n{caps[(d, p)]}" if (d, p) in caps else "")) for d, p, t in pages]
             text = {(d, p): t for d, p, t in pages}
             vecs = oll.embed(rc["emb"], [t[:8000] or " " for _, _, t in pages])
             r = Retriever(pages, vecs, lambda xs: oll.embed(rc["emb"], xs), tbl)
             tops = r.search([q.text for q in qs], mode=rc["mode"], k=rc["k"])
             ctx = [[(d, p, text[(d, p)]) for d, p in top] for top in tops]
 
-        out = ROOT / "runs" / "W4_baseline" / (name + (f"_rep{a.rep}" if a.rep else ""))
+        out = ROOT / "runs" / cfg.get("run_dir", "W4_baseline") / (name + (f"_rep{a.rep}" if a.rep else ""))
         out.mkdir(parents=True, exist_ok=True)
         rows, t0, calls = [], time.time(), 0
         for i, (q, c) in enumerate(zip(qs, ctx)):
-            system, user = prompt.build(q.text, q.values_needed, c)
+            system, user = prompt.build(q.text, read_items(q) if code else q.values_needed, c)
             raw, meta = oll.chat(cfg["model"], system, user, rep=a.rep)
             calls += not meta["캐시"]
-            ans = parse_answer(raw)
-            cat = grade(q.gold, ans.label, ans.evidence, ans.values)
+            if code:
+                label, evidence, values, err, warn, dropped = answer_code(q, raw)
+            else:
+                ans = parse_answer(raw)
+                label, evidence, values, err, warn, dropped = (ans.label, ans.evidence, ans.values,
+                                                               ans.error, ans.warnings, [])
+            cat = grade(q.gold, label, evidence, values)
             pages_in = [(d, p) for d, p, _ in c] if rc else None
-            g_ok, g_n = grounded(ans.values, "\n".join(t for _, _, t in c))
+            g_ok, g_n = grounded(values, "\n".join(t for _, _, t in c))
+            dev = q.meta["device"].split("|")[0]
+            on = [name_on_page(dev, text[(e.doc, e.page)]) for e in evidence if (e.doc, e.page) in text]
             rows.append({
                 "qid": q.qid, "qtype": q.qtype, "family": q.family, "gold": q.gold.label.value,
-                "pred": ans.label.value if ans.label else None, "cat": cat,
-                "cause": cause(cat, q.gold, ans.values, pages_in, needs_figure(q)),
+                "pred": label.value if label else None, "cat": cat,
+                "cause": cause(cat, q.gold, values, pages_in, needs_figure(q), code_judged=code),
                 "needs_figure": needs_figure(q), "context": pages_in,
-                "values": {k: list(v) for k, v in ans.values.items()},
-                "evidence": [[e.doc, e.page, e.kind] for e in ans.evidence],
-                "grounded": [g_ok, g_n], "parse_error": ans.error, "warnings": ans.warnings,
+                "values": {k: list(v) for k, v in values.items()},
+                "evidence": [[e.doc, e.page, e.kind] for e in evidence],
+                "grounded": [g_ok, g_n],
+                # 근거 쪽에 질문 장비 이름이 [있음, 없음, 글자 없는 쪽]. ②에서는 지표로만 쓰고 답은 바꾸지 않는다
+                "ev_device": [on.count(True), on.count(False), on.count(None)],
+                "dropped": [[it.device, it.name, it.value] for it in dropped],
+                "parse_error": err, "warnings": warn,
                 "in_tokens": meta["입력토큰"], "out_tokens": meta["출력토큰"], "sec": meta["초"], "raw": raw,
             })
             if (i + 1) % 25 == 0:

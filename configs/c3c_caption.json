@@ -1,0 +1,3 @@
+{"name": "c3c_caption", "desc": "③c 그림 캡션 RAG + 코드 판정: 그림 쪽마다 비전 모델 캡션(쪽 전체 이미지)을 쪽 글자 뒤에 붙여 색인. 검색·읽기·판정은 ②c와 같음",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W5",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3", "captions": "caption_v1"}}

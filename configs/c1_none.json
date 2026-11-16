@@ -1,1 +1,1 @@
-{"name": "c1_none", "desc": "① 빈손: 같은 모델, 검색 없음", "model": "qwen2.5:14b", "prompt": "answer_v1", "retrieval": null}
+{"name": "c1_none", "desc": "① 빈손: 같은 모델, 검색 없음", "model": "qwen2.5:14b", "prompt": "answer_v1", "judge": "llm", "retrieval": null}
