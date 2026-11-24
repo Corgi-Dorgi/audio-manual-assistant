@@ -1,15 +1,17 @@
 """개발 300문항을 구성별로 풀고 채점한다. 4주차 ①(빈손)·②(글만 RAG), 5주차 ②c(글만 RAG + 코드 판정).
 
-사용:  python scripts/run_baseline.py c1_none c2_text c2c_text [--limit N] [--rep R]
+사용:  python scripts/run_baseline.py c1_none c2_text c2c_text [--limit N] [--rep R] [--set dev|H1|H2]
+  - --set: 세트(기본 dev). 문항 data/questions/<세트>.jsonl, 매뉴얼·그래프·출력 경로는 domains/audio/sets.py.
+    H1·H2는 봉인 확인 뒤에만 (7주차). 결과는 runs/W7_holdout/<세트>/<구성>/. ③c(캡션)는 dev 전용
   - 판정 방식은 구성의 "judge": "llm"(모델이 라벨을 냄, ①·②) | "code"(모델은 {장비명, 값, 쪽}만 읽고 라벨은
     domains/audio/decide.py가 계산, ②c부터). 코드 판정에서는 질문한 장비와 이름이 다른 항목을 버린다.
   - 모든 구성에서 '근거로 적은 쪽에 질문 장비 이름이 있는가'를 지표로 남긴다 (②에서는 답을 바꾸지 않음)
   - 구성은 configs/<이름>.json. 프롬프트는 prompts/<prompt>.md (고정 파일)
   - 모델 응답은 cache/ollama.sqlite에 캐시. 같은 요청을 다시 돌리면 호출 없이 다시 채점만 한다 (2차 '캐시 재채점')
   - --rep R: 반복 측정 번호(0 = 기본). 같은 요청을 새로 호출해 흔들림을 잰다
-  - 결과: runs/<구성의 run_dir, 기본 W4_baseline>/<구성>[_repR]/answers.jsonl, summary.json
+  - 결과: runs/<구성의 run_dir, 기본 W4_baseline>/<구성>[_repR]/answers.jsonl, summary.json (dev)
   - 문항이 그림을 필요로 하는지(원인 분류의 '그림 필요')는 문항 메타에서 정한다: F 전부, TF 중 decided_by != table
-홀드아웃은 쓰지 않는다.
+기본(dev)에서는 홀드아웃을 쓰지 않는다.
 """
 import argparse
 import json
@@ -22,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
+from domains.audio import sets  # noqa: E402
 from domains.audio.decide import FIG, asked_device, decide, read_items  # noqa: E402
 from evalrag.evaluate.causes import cause  # noqa: E402
 from evalrag.generate.extract import filter_device, name_on_page, parse_items  # noqa: E402
@@ -59,7 +62,7 @@ def answer_code(q, raw, fig_items=None):
     return d.label, d.evidence, d.values, None, warn, dropped
 
 
-def figure_stage(fig, qs, ctx, docs, oll, rep):
+def figure_stage(fig, qs, ctx, docs, oll, rep, s="dev"):
     """그림 항목: {qid: [Item]}, 기록 {qid: …}, 새 호출 수. fig = 구성의 "figure" (없으면 빈 결과)."""
     if not fig:
         return {}, {}, 0
@@ -67,7 +70,7 @@ def figure_stage(fig, qs, ctx, docs, oll, rep):
     items, recs, calls = {}, {}, 0
     if fig["mode"] == "graph":           # ⑤: 색인 때 뽑아 둔 그래프에서 코드가 계산 (scripts/extract_graphs.py)
         # 반복 측정이면 색인 때 그래프 추출도 같은 번호로 다시 한 것을 쓴다 (extract_graphs.py --rep)
-        graphs = figread.load_graphs(fig["graphs"] + (f"_rep{rep}" if rep else ""), docs)
+        graphs = figread.load_graphs(fig["graphs"] + (f"_rep{rep}" if rep else ""), docs, sets.graphs_base(s))
         for q, c in zip(qs, ctx):
             if "fig" in q.meta:
                 it, recs[q.qid] = figread.graph_item(q, graphs, [(d, p) for d, p, _ in c])
@@ -76,7 +79,7 @@ def figure_stage(fig, qs, ctx, docs, oll, rep):
     from evalrag.ingest.figures import figure_crops, figure_pages   # ④c: 검색된 그림 쪽 이미지를 비전 모델에 직접
     imgs = {}
     for d in docs:
-        pdf = ROOT / "data" / "virtual" / d / "manual.pdf"
+        pdf = sets.doc_dir(s, d) / "manual.pdf"
         src = figure_crops(pdf) if fig["input"] == "crop" else {k: [v] for k, v in figure_pages(pdf).items()}
         imgs |= {(d, p): v for p, v in src.items()}
     prompt = Prompt(fig["prompt"])
@@ -102,9 +105,10 @@ def main():
     ap.add_argument("configs", nargs="+")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--rep", type=int, default=0)
+    ap.add_argument("--set", default="dev", choices=sets.SETS)
     a = ap.parse_args()
 
-    qs = load(ROOT / "data" / "questions" / "dev.jsonl")
+    qs = load(sets.questions_path(a.set))
     if a.limit:
         qs = qs[:: max(1, len(qs) // a.limit)][: a.limit]
     docs = sorted({q.doc for q in qs})
@@ -120,9 +124,11 @@ def main():
             from evalrag.retrieve.search import Retriever
             pages, tbl = [], set()
             for d in docs:
-                p, t = pdf_pages_marked(ROOT / "data" / "virtual" / d / "manual.pdf", d)
+                p, t = pdf_pages_marked(sets.doc_dir(a.set, d) / "manual.pdf", d)
                 pages += p
                 tbl |= t
+            if rc.get("captions") and a.set != "dev":
+                sys.exit("③c(캡션) 구성은 dev 전용이다")
             if rc.get("captions"):   # ③c: 그림 쪽 글자 뒤에 캡션을 붙여 색인·발췌 (scripts/caption_figures.py가 먼저 만듦)
                 caps = {}
                 for d in docs:
@@ -135,11 +141,11 @@ def main():
             tops = r.search([q.text for q in qs], mode=rc["mode"], k=rc["k"])
             ctx = [[(d, p, text[(d, p)]) for d, p in top] for top in tops]
 
-        out = ROOT / "runs" / cfg.get("run_dir", "W4_baseline") / (name + (f"_rep{a.rep}" if a.rep else ""))
+        out = sets.run_base(a.set, cfg.get("run_dir", "W4_baseline")) / (name + (f"_rep{a.rep}" if a.rep else ""))
         out.mkdir(parents=True, exist_ok=True)
         rows, t0, calls = [], time.time(), 0
         # 6주차 ④c·⑤: 그림 항목을 그림에서 읽는다. 비전 모델 호출을 14b 호출보다 먼저 몰아서 한다(모델 전환 줄이기)
-        fig_items, fig_rec, fig_calls = figure_stage(cfg.get("figure"), qs, ctx, docs, oll, a.rep)
+        fig_items, fig_rec, fig_calls = figure_stage(cfg.get("figure"), qs, ctx, docs, oll, a.rep, a.set)
         calls += fig_calls
         reads_fig = bool(cfg.get("figure") or (rc or {}).get("captions"))
         for i, (q, c) in enumerate(zip(qs, ctx)):

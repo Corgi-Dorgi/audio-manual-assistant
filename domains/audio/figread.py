@@ -49,11 +49,13 @@ def flow_check(chain: list[str], after: dict[str, str], fig: dict) -> bool | Non
 
 
 # ---------- ⑤ 그래프 ----------
-def load_graphs(name: str, docs: list[str]) -> dict[tuple[str, int], list[dict]]:
-    """(문서, 쪽) → 그 쪽에서 뽑은 그림 그래프 목록."""
+def load_graphs(name: str, docs: list[str], base: Path | None = None) -> dict[tuple[str, int], list[dict]]:
+    """(문서, 쪽) → 그 쪽에서 뽑은 그림 그래프 목록. base = 그래프 상위 폴더 (기본 개발 runs/W6/graphs,
+    세트별 경로는 domains/audio/sets.graphs_base)."""
+    base = base or ROOT / "runs" / "W6" / "graphs"
     out = {}
     for d in docs:
-        raw = json.loads((ROOT / "runs" / "W6" / "graphs" / name / f"{d}.json").read_text(encoding="utf-8"))
+        raw = json.loads((base / name / f"{d}.json").read_text(encoding="utf-8"))
         out |= {(d, int(p)): figs for p, figs in raw.items()}
     return out
 

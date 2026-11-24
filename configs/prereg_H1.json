@@ -1,0 +1,12 @@
+{
+ "_note": "docs/prereg_H1.md 3절 합격선을 그대로 옮긴 것. 등록 후 수정하지 않는다. 정답 = 채점 '정답'+'근거 오류', 치명 = '치명'으로 시작하는 모든 분류.",
+ "source": "docs/prereg_H1.md",
+ "config": "c5_graph_crop",
+ "expected_n": {"ALL": 100, "T": 50, "F": 30, "TF": 20},
+ "criteria": [
+  {"id": 1, "name": "전체 정답", "kind": "correct", "qtypes": ["T", "F", "TF"], "min": 81, "of": 100},
+  {"id": 2, "name": "F 정답", "kind": "correct", "qtypes": ["F"], "min": 23, "of": 30},
+  {"id": 3, "name": "그림 문항(F·TF) 치명", "kind": "fatal", "qtypes": ["F", "TF"], "max": 2, "of": 50},
+  {"id": 4, "name": "표 문항(T) 치명", "kind": "fatal", "qtypes": ["T"], "max": 5, "of": 50}
+ ]
+}
