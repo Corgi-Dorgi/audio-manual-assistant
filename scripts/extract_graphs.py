@@ -1,6 +1,6 @@
 """6주차 ⑤: 개발 매뉴얼의 그림 쪽에서 신호 흐름도를 그래프 JSON으로 뽑는다(색인 때 1회). 이어서 그래프 추출 정확도를 잰다.
 
-사용:  python scripts/extract_graphs.py [--crop] [--rep R] [--set dev|H1|H2]
+사용:  python scripts/extract_graphs.py [--crop] [--rep R] [--set dev|H1|H2|real] [--count]
   - --set: 세트(기본 dev). 문서·PDF·정답 truth 경로는 domains/audio/sets.py. H1·H2는 봉인 확인 뒤에만 (7주차)
   - --rep R: 반복 측정 번호(0 = 기본). 같은 요청을 새로 호출해 graph_v1[_crop]_repR에 따로 둔다 (7주차)
   - (a) 기본: 쪽 전체 이미지 한 장에서 그 쪽의 흐름도를 모두 뽑는다. (b) --crop: 그림 영역마다 잘라 3배 확대해 따로 뽑는다.
@@ -9,6 +9,8 @@
   - 정확도: <그래프 폴더>/graph_v1[_crop]/accuracy.json, 표는 standard output.
     정답 그래프(그 세트의 truth.json)와 비교. 간선 = 본선 이웃 쌍 + (갈라지는 지점 앞 블록 → 송출). 탭 위치까지 맞아야 일치.
     양식(S1 글자·S2 기호·S3 선 종류)별로도 낸다 (점검표 5).
+  - real(8주차 현실 확인): 원본 매뉴얼(sets.REAL_DOCS), 결과 runs/W8_real/graphs. 정답 그래프가 없어 정확도는 건너뛴다.
+  - --count: 모델을 부르지 않고 그림 쪽·이미지 수(= 예상 호출 수)만 센다.
 기본(dev)에서는 홀드아웃을 쓰지 않는다.
 """
 import argparse
@@ -82,8 +84,18 @@ def main():
     ap.add_argument("--prompt", default="graph_v1")
     ap.add_argument("--crop", action="store_true")
     ap.add_argument("--rep", type=int, default=0)
-    ap.add_argument("--set", default="dev", choices=sets.SETS)
+    ap.add_argument("--set", default="dev", choices=sets.ALL_SETS)
+    ap.add_argument("--count", action="store_true")
     a = ap.parse_args()
+    if a.count:
+        tot = 0
+        for d, _ in set_docs(a.set):
+            imgs = figure_crops(sets.doc_pdf(a.set, d)) if a.crop else figure_pages(sets.doc_pdf(a.set, d))
+            n = sum(len(v) for v in imgs.values()) if a.crop else len(imgs)
+            tot += n
+            print(f"{d}: 그림 쪽 {len(imgs)}, 호출 {n}")
+        print(f"합계 예상 호출 {tot} (캐시 제외 전)")
+        return
     name = a.prompt + ("_crop" if a.crop else "") + (f"_rep{a.rep}" if a.rep else "")
     p = Prompt(a.prompt)
     oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
@@ -91,7 +103,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     t0, raws = time.time(), {}
     for d, ddir in set_docs(a.set):
-        pdf = ddir / "manual.pdf"
+        pdf = sets.doc_pdf(a.set, d)
         imgs = figure_crops(pdf) if a.crop else {k: [v] for k, v in figure_pages(pdf).items()}
         res = {}
         for page, ims in sorted(imgs.items()):
@@ -104,6 +116,9 @@ def main():
                 print(f"{d} p.{page}#{j}: {meta['초'] or 0:.1f}초 캐시={meta['캐시']}", flush=True)
         (out / f"{d}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "_raw.json").write_text(json.dumps(raws, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.set == sets.REAL:   # 실제 매뉴얼은 정답 그래프(truth.json)가 없다
+        print(f"{time.time() - t0:.0f}초 (real: 그래프 정확도 계산 없음)")
+        return
     table, rows = accuracy(name, a.set)
     (out / "accuracy.json").write_text(json.dumps({"table": table, "rows": rows}, ensure_ascii=False, indent=1),
                                        encoding="utf-8")

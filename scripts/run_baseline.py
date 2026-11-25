@@ -1,8 +1,9 @@
 """개발 300문항을 구성별로 풀고 채점한다. 4주차 ①(빈손)·②(글만 RAG), 5주차 ②c(글만 RAG + 코드 판정).
 
-사용:  python scripts/run_baseline.py c1_none c2_text c2c_text [--limit N] [--rep R] [--set dev|H1|H2]
+사용:  python scripts/run_baseline.py c1_none c2_text c2c_text [--limit N] [--rep R] [--set dev|H1|H2|real]
   - --set: 세트(기본 dev). 문항 data/questions/<세트>.jsonl, 매뉴얼·그래프·출력 경로는 domains/audio/sets.py.
     H1·H2는 봉인 확인 뒤에만 (7주차). 결과는 runs/W7_holdout/<세트>/<구성>/. ③c(캡션)는 dev 전용
+    real(8주차 현실 확인): 원본 매뉴얼(sets.REAL_DOCS), 결과는 runs/W8_real/<구성>/ (scripts/report_real.py)
   - 판정 방식은 구성의 "judge": "llm"(모델이 라벨을 냄, ①·②) | "code"(모델은 {장비명, 값, 쪽}만 읽고 라벨은
     domains/audio/decide.py가 계산, ②c부터). 코드 판정에서는 질문한 장비와 이름이 다른 항목을 버린다.
   - 모든 구성에서 '근거로 적은 쪽에 질문 장비 이름이 있는가'를 지표로 남긴다 (②에서는 답을 바꾸지 않음)
@@ -79,7 +80,7 @@ def figure_stage(fig, qs, ctx, docs, oll, rep, s="dev"):
     from evalrag.ingest.figures import figure_crops, figure_pages   # ④c: 검색된 그림 쪽 이미지를 비전 모델에 직접
     imgs = {}
     for d in docs:
-        pdf = sets.doc_dir(s, d) / "manual.pdf"
+        pdf = sets.doc_pdf(s, d)
         src = figure_crops(pdf) if fig["input"] == "crop" else {k: [v] for k, v in figure_pages(pdf).items()}
         imgs |= {(d, p): v for p, v in src.items()}
     prompt = Prompt(fig["prompt"])
@@ -105,7 +106,7 @@ def main():
     ap.add_argument("configs", nargs="+")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--rep", type=int, default=0)
-    ap.add_argument("--set", default="dev", choices=sets.SETS)
+    ap.add_argument("--set", default="dev", choices=sets.ALL_SETS)
     a = ap.parse_args()
 
     qs = load(sets.questions_path(a.set))
@@ -124,7 +125,7 @@ def main():
             from evalrag.retrieve.search import Retriever
             pages, tbl = [], set()
             for d in docs:
-                p, t = pdf_pages_marked(sets.doc_dir(a.set, d) / "manual.pdf", d)
+                p, t = pdf_pages_marked(sets.doc_pdf(a.set, d), d)
                 pages += p
                 tbl |= t
             if rc.get("captions") and a.set != "dev":

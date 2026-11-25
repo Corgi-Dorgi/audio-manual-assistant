@@ -15,7 +15,7 @@
 |---|---|---|---|---|---|---|---|---|---|---|
 | `raw/behringer/behringer_x32_user-manual.pdf` | Behringer | X32 | 사용자 매뉴얼 | 믹서 | 75 | 70 (육안 확인) | 본 자료 | `X32.pdf` | `5d1c25ad62c41cef…` |  |
 | `raw/behringer/behringer_wing_user-manual_2025-10-20.pdf` | Behringer | WING / COMPACT / RACK | 사용자 매뉴얼 (FW 3.1) | 믹서 | 167 | 없음 | 본 자료 | `User-Manual_WING-series_2025-10-20.pdf` | `2b0f327368438717…` | 블록 다이어그램 없음. 라우팅 화면 그림 위주 |
-| `raw/behringer/behringer_xr18_user-manual.pdf` | Behringer | X AIR XR18/X18/XR16/XR12 | 사용자 매뉴얼 | 믹서 | 46 | 43–44 | 본 자료 | `XR18.pdf` | `82239b33aa3644eb…` |  |
+| `raw/behringer/behringer_xr18_user-manual.pdf` | Behringer | X AIR XR18/X18/XR16/XR12 | 사용자 매뉴얼 | 믹서 | 46 | 43 (X18/XR18 · 44는 XR16/XR12) | 본 자료 | `XR18.pdf` | `82239b33aa3644eb…` |  |
 | `raw/behringer/behringer_flow8_quick-start.pdf` | Behringer | FLOW 8 | 퀵스타트 가이드 (다국어) | 믹서 | 37 | 없음 | 보조 | `flow8.pdf` | `916e061ca1aa742c…` | 다국어판. 영어 쪽만 사용 |
 | `raw/behringer/behringer_flow8_block-diagram.pdf` | Behringer | FLOW 8 | 블록 다이어그램 | 믹서 | 1 | 1 (육안 확인) | 본 자료 (그림) | `BE-P0DNM-FLOW8-Block-Diagram.pdf` | `57e9bd515ce95c35…` | 제품 페이지 Downloads에서 별도 제공. WING·DCX2496은 블록 다이어그램 없음 (사용자 확인) |
 | `raw/behringer/behringer_dcx2496_quick-start.pdf` | Behringer | ULTRADRIVE PRO DCX2496 / DCX2496LE | 퀵스타트 가이드 (다국어) | DSP | 21 | 없음 | 본 자료 (DSP 유일) | `QSG_BE_0825-AAC_DCX2496LE-DCX2496_WW.pdf` | `ae6c0f087e194438…` | 전체 매뉴얼이 아니라 퀵스타트. 다국어판 |
