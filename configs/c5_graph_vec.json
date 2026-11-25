@@ -1,0 +1,4 @@
+{"name": "c5_graph_vec", "desc": "사후 변형(8주차, 홀드아웃 이후): 벡터 그림 어댑터, 현실 확인 보충 실험. c5_graph_crop과 같고 그래프만 벡터 그림 영역(figures.figure_vector_crops)에서 graph_v1 프롬프트로 추출 (scripts/extract_graphs.py --set real --vector). real 세트 전용",
+ "model": "qwen2.5:14b", "prompt": "extract_v1", "judge": "code", "run_dir": "W8_real",
+ "retrieval": {"mode": "hybrid-tbl", "k": 3, "emb": "bge-m3"},
+ "figure": {"mode": "graph", "graphs": "graph_v1_vec"}}

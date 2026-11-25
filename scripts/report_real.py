@@ -1,6 +1,9 @@
 """8주차 현실 확인 세트 결과표 (사전 등록 판정이 아님 — judge_prereg는 real에 쓰지 않는다).
 
-사용:  python scripts/report_real.py [c5_graph_crop c2c_text] [--out runs/W8_real/report.md]
+사용:  python scripts/report_real.py [c2c_text c5_graph_crop c5_graph_vec] [--out runs/W8_real/report.md]
+- 구성의 desc가 '사후 변형'으로 시작하면(c5_graph_vec, 벡터 그림 어댑터) 표에 '(사후 변형)'을 붙인다. 공식은 c2c_text·c5_graph_crop.
+- 그래프를 검색된 쪽에서만 뽑았으면(extract_graphs.py --only-retrieved) 그 검색 결과(_retrieved.json)와
+  run_baseline의 발췌 쪽(context)이 문항마다 같은지 대조해 적는다. 다르면 그래프가 빠졌을 수 있으니 다시 뽑을 것.
 - 입력: run_baseline.py --set real 결과 runs/W8_real/<구성>/answers.jsonl, 문항 data/questions/real.jsonl
 - 구성마다: 정답률, 95% Wilson 구간, 우연 50%(여부형), 회피율, 치명 수, kind별·제품별 정답률, 원인 분류,
   정답 그림 쪽 검색 비율(발췌 상위 3쪽에 정답 쪽이 있는가), ⑤ 그래프를 찾은 문항 수.
@@ -56,6 +59,28 @@ def summarize(rows: list[dict], qs: dict) -> dict:
             "graph_found": sum(bool(f and f.get("page")) for f in fig) if any(f is not None for f in fig) else None}
 
 
+def post_hoc(cfg: dict) -> bool:
+    return cfg.get("desc", "").startswith("사후 변형")
+
+
+def retrieval_check(rows: list[dict], cfg: dict) -> dict | None:
+    """⑤ 그래프 추출 범위(_retrieved.json)와 이번 실행의 발췌 쪽 대조. 범위 제한 없이 뽑았으면 None."""
+    fig = cfg.get("figure") or {}
+    if fig.get("mode") != "graph":
+        return None
+    f = sets.graphs_base(sets.REAL) / fig["graphs"] / "_retrieved.json"
+    if not f.exists():
+        return None
+    rec = json.loads(f.read_text(encoding="utf-8"))
+    pages = {(d, p) for d, ps in rec["pages"].items() for p in ps}
+    same = outside = 0
+    for r in rows:
+        ctx = [tuple(x) for x in (r.get("context") or [])]
+        same += [list(x) for x in ctx] == rec["per_q"].get(r["qid"])
+        outside += any(x not in pages for x in ctx)
+    return {"rows": len(rows), "same_as_extract": same, "outside_extracted_pages": outside}
+
+
 def table(title: str, groups: dict[str, dict]) -> list[str]:
     out = [f"| {title} | 문항 | 정답 | 정답률 | 95% 구간 | 회피 | 치명 |", "|---|---|---|---|---|---|---|"]
     for k, s in groups.items():
@@ -73,10 +98,20 @@ def render(res: dict[str, dict], n_q: int) -> str:
             "|---|---|---|---|---|---|---|---|---|"]
     for name, r in res.items():
         s, ci = r["all"], r["all"]["ci95"]
-        head.append(f"| {name} | {s['n']} | {pct(s['accuracy'])} | "
+        head.append(f"| {name}{' (사후 변형)' if r.get('post_hoc') else ''} | {s['n']} | {pct(s['accuracy'])} | "
                     f"{'–' if ci is None else f'{pct(ci[0])}–{pct(ci[1])}'} | 50% | {pct(r['avoid_rate'])} | "
                     f"{s['fatal']} | {r['retrieved']}/{s['n']} | {'–' if r['graph_found'] is None else r['graph_found']} |")
     lines += head + [""]
+    if any(r.get("post_hoc") for r in res.values()):
+        lines += ["- (사후 변형) = 홀드아웃 이후 8주차에 더한 벡터 그림 어댑터(configs/c5_graph_vec.json). 동결된 ⑤가 아니다 — "
+                  "'그림을 볼 수 있다면 구조 추출이 통하는가'를 보는 보충 실험.", ""]
+    for name, r in res.items():
+        c = r.get("retrieval_check")
+        if c:
+            ok = c["same_as_extract"] == c["rows"] and not c["outside_extracted_pages"]
+            lines.append(f"- {name}: 그래프 추출 범위 대조 — 발췌 쪽이 추출 때 검색과 같은 문항 {c['same_as_extract']}/{c['rows']}, "
+                         f"추출 범위 밖 쪽을 쓴 문항 {c['outside_extracted_pages']}" + ("" if ok else " **← 다시 뽑을 것**"))
+    lines.append("")
     for name, r in res.items():
         lines += [f"## {name}", ""] + table("kind", r["kind"]) + [""] + table("제품", r["product"]) + [""]
         lines += table("정답 라벨", r["gold"]) + [""]
@@ -86,7 +121,7 @@ def render(res: dict[str, dict], n_q: int) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("configs", nargs="*", default=["c5_graph_crop", "c2c_text"])
+    ap.add_argument("configs", nargs="*", default=["c2c_text", "c5_graph_crop", "c5_graph_vec"])
     ap.add_argument("--out", default=str(sets.REAL_OUT / "report.md"))
     a = ap.parse_args()
     qs = {q.qid: q for q in load(sets.questions_path(sets.REAL))}
@@ -96,7 +131,8 @@ def main():
         rows = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
         if {r["qid"] for r in rows} != set(qs):
             sys.exit(f"{name}: 결과 문항과 real.jsonl 문항이 다르다 (문항을 바꿨으면 run_baseline을 다시 돌릴 것)")
-        res[name] = summarize(rows, qs)
+        cfg = json.loads((ROOT / "configs" / f"{name}.json").read_text(encoding="utf-8"))
+        res[name] = summarize(rows, qs) | {"post_hoc": post_hoc(cfg), "retrieval_check": retrieval_check(rows, cfg)}
     md = render(res, len(qs))
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

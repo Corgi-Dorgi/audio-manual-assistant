@@ -11,6 +11,12 @@
     양식(S1 글자·S2 기호·S3 선 종류)별로도 낸다 (점검표 5).
   - real(8주차 현실 확인): 원본 매뉴얼(sets.REAL_DOCS), 결과 runs/W8_real/graphs. 정답 그래프가 없어 정확도는 건너뛴다.
   - --count: 모델을 부르지 않고 그림 쪽·이미지 수(= 예상 호출 수)만 센다.
+  - (8주차, real 전용) --only-retrieved <구성>: 문항(--questions, 기본 make_real_questions.py --dry 결과)을 그 구성의
+    검색 설정으로 검색해(domains/audio/retrieved.py, run_baseline과 같은 검색) 상위 k쪽 합집합에서만 추출한다.
+    동결된 ⑤는 검색된 쪽의 그래프만 쓰므로(figread.graph_item) 결과는 전체 추출과 같고 호출만 준다.
+    검색 결과는 <출력>/_retrieved.json (report_real.py가 run_baseline의 context와 대조).
+  - (8주차, real 전용, 사후 변형) --vector: 래스터 대신 벡터 그림 영역(figures.figure_vector_crops)을 잘라 graph_v1_vec에
+    뽑는다 (configs/c5_graph_vec.json). 프롬프트는 graph_v1 그대로.
 기본(dev)에서는 홀드아웃을 쓰지 않는다.
 """
 import argparse
@@ -30,7 +36,7 @@ from evalrag.generate.cache import Cache  # noqa: E402
 from evalrag.generate.extract import same_device  # noqa: E402
 from evalrag.generate.ollama import Ollama  # noqa: E402
 from evalrag.generate.prompt import Prompt  # noqa: E402
-from evalrag.ingest.figures import figure_crops, figure_pages  # noqa: E402
+from evalrag.ingest.figures import figure_crops, figure_pages, figure_vector_crops  # noqa: E402
 
 
 def set_docs(s):
@@ -79,6 +85,30 @@ def accuracy(name, s="dev"):
     return table, rows
 
 
+def restrict(a, oll):
+    """--only-retrieved: (문서 → 허용 쪽 집합, 기록). 없으면 (None, None)."""
+    if not a.only_retrieved:
+        return None, None
+    from domains.audio.retrieved import page_union, retrieve
+    from evalrag.questions import load
+    cfg = json.loads((ROOT / "configs" / f"{a.only_retrieved}.json").read_text(encoding="utf-8"))
+    qs = load(Path(a.questions))
+    docs, tops = retrieve(cfg["retrieval"], qs, a.set, oll)
+    allowed = page_union(tops)
+    rec = {"config": a.only_retrieved, "retrieval": cfg["retrieval"], "questions": str(a.questions), "docs": docs,
+           "pages": {d: sorted(v) for d, v in sorted(allowed.items())},
+           "per_q": {q.qid: [[d, p] for d, p in t] for q, t in zip(qs, tops)}}
+    return allowed, rec
+
+
+def images(a, pdf, pages):
+    """쪽 → 이미지 목록. pages(허용 쪽 집합)가 있으면 그 쪽만. 래스터 crop은 동결 함수 결과를 거른다(바이트 그대로)."""
+    if a.vector:
+        return figure_vector_crops(pdf, pages=pages)
+    imgs = figure_crops(pdf) if a.crop else {k: [v] for k, v in figure_pages(pdf).items()}
+    return imgs if pages is None else {k: v for k, v in imgs.items() if k in pages}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prompt", default="graph_v1")
@@ -86,25 +116,37 @@ def main():
     ap.add_argument("--rep", type=int, default=0)
     ap.add_argument("--set", default="dev", choices=sets.ALL_SETS)
     ap.add_argument("--count", action="store_true")
+    ap.add_argument("--only-retrieved", metavar="CONFIG")
+    ap.add_argument("--questions", default=str(sets.REAL_OUT / "dry" / "real.jsonl"))
+    ap.add_argument("--vector", action="store_true")
     a = ap.parse_args()
+    if (a.only_retrieved or a.vector) and a.set != sets.REAL:
+        sys.exit("--only-retrieved·--vector는 real 세트 전용이다 (개발·홀드아웃 결과는 동결 그대로)")
+    if a.vector and a.crop:
+        sys.exit("--vector와 --crop은 같이 쓰지 않는다")
+    oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
+    allowed, rec = restrict(a, oll)
     if a.count:
         tot = 0
         for d, _ in set_docs(a.set):
-            imgs = figure_crops(sets.doc_pdf(a.set, d)) if a.crop else figure_pages(sets.doc_pdf(a.set, d))
-            n = sum(len(v) for v in imgs.values()) if a.crop else len(imgs)
+            pages = None if allowed is None else allowed.get(d, set())
+            imgs = images(a, sets.doc_pdf(a.set, d), pages)
+            n = sum(len(v) for v in imgs.values())
             tot += n
-            print(f"{d}: 그림 쪽 {len(imgs)}, 호출 {n}")
+            extra = "" if pages is None else f" (검색된 쪽 {len(pages)}: {sorted(pages)})"
+            print(f"{d}: 그림 쪽 {len(imgs)} {sorted(imgs)}, 호출 {n}{extra}")
         print(f"합계 예상 호출 {tot} (캐시 제외 전)")
         return
-    name = a.prompt + ("_crop" if a.crop else "") + (f"_rep{a.rep}" if a.rep else "")
+    name = a.prompt + ("_vec" if a.vector else "_crop" if a.crop else "") + (f"_rep{a.rep}" if a.rep else "")
     p = Prompt(a.prompt)
-    oll = Ollama(Cache(ROOT / "cache" / "ollama.sqlite"))
     out = sets.graphs_base(a.set) / name
     out.mkdir(parents=True, exist_ok=True)
+    if rec is not None:
+        (out / "_retrieved.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     t0, raws = time.time(), {}
     for d, ddir in set_docs(a.set):
         pdf = sets.doc_pdf(a.set, d)
-        imgs = figure_crops(pdf) if a.crop else {k: [v] for k, v in figure_pages(pdf).items()}
+        imgs = images(a, pdf, None if allowed is None else allowed.get(d, set()))
         res = {}
         for page, ims in sorted(imgs.items()):
             res[page] = []
