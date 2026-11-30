@@ -19,6 +19,8 @@ dependencies = [
 dev = ["pytest>=8"]
 # 8주차 Streamlit 데모 (app/demo.py). 하한 = 설치해 확인한 버전 (2026-11-30). pandas는 streamlit이 함께 설치
 demo = ["streamlit>=1.67", "pandas>=3.1"]
+# 발표 자료 빌드 (docs/build/build_deck.py). 하한 = 설치해 확인한 버전 (2026-11-30)
+slides = ["python-pptx>=1.0.2"]
 
 [tool.setuptools]
 package-dir = { "evalrag" = "src/evalrag", "domains" = "domains" }
