@@ -7,7 +7,7 @@
 - 입력: run_baseline.py --set real 결과 runs/W8_real/<구성>/answers.jsonl, 문항 data/questions/real.jsonl
 - 구성마다: 정답률, 95% Wilson 구간, 우연 50%(여부형), 회피율, 치명 수, kind별·제품별 정답률, 원인 분류,
   정답 그림 쪽 검색 비율(발췌 상위 3쪽에 정답 쪽이 있는가), ⑤ 그래프를 찾은 문항 수.
-- 정답은 사람이 붙인 라벨(make_real_questions.py). 이 스크립트는 정답·결과를 바꾸지 않고 세기만 한다.
+- 정답은 라벨 시트의 label 칸(make_real_questions.py). 라벨 출처는 --label-note로 표에 적는다(2026-11-30 추가: 최빈 기준선, 라벨 출처 문구). 이 스크립트는 정답·결과를 바꾸지 않고 세기만 한다.
 """
 import argparse
 import json
@@ -90,10 +90,16 @@ def table(title: str, groups: dict[str, dict]) -> list[str]:
     return out
 
 
-def render(res: dict[str, dict], n_q: int) -> str:
+def render(res: dict[str, dict], n_q: int, label_note: str = "정답 = 라벨 시트의 label 칸",
+           gold_dist: dict[str, int] | None = None) -> str:
     lines = ["# 8주차 현실 확인 세트 결과", "",
-             f"- 문항 {n_q}개 (실제 매뉴얼 블록 다이어그램 F 문항, 정답 = 사람 라벨). 사전 등록 판정이 아니다 — 참고 측정.",
-             "- 여부형(가능/불가)이라 우연 정답률은 50%. 회피율 분모는 전체 문항(정답에 판정 불가가 없다).", ""]
+             f"- 문항 {n_q}개 (실제 매뉴얼 블록 다이어그램 F 문항). 사전 등록 판정이 아니다 — 참고 측정.",
+             f"- **{label_note}**",
+             "- 여부형(가능/불가)이라 우연 정답률은 50%. 회피율 분모는 전체 문항(정답에 판정 불가가 없다)."]
+    if gold_dist:
+        top, k = max(gold_dist.items(), key=lambda x: x[1])
+        lines.append(f"- 정답 분포 {gold_dist} → 최빈 기준선(항상 '{top}') {pct(k / n_q)}.")
+    lines.append("")
     head = ["| 구성 | 문항 | 정답률 | 95% 구간 | 우연 | 회피율 | 치명 | 정답 그림 쪽 검색 | ⑤ 그래프 찾음 |",
             "|---|---|---|---|---|---|---|---|---|"]
     for name, r in res.items():
@@ -123,6 +129,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("configs", nargs="*", default=["c2c_text", "c5_graph_crop", "c5_graph_vec"])
     ap.add_argument("--out", default=str(sets.REAL_OUT / "report.md"))
+    ap.add_argument("--label-note", default="정답 = 라벨 시트(data/real_check/label_sheet.csv)의 label 칸")
     a = ap.parse_args()
     qs = {q.qid: q for q in load(sets.questions_path(sets.REAL))}
     res = {}
@@ -133,7 +140,10 @@ def main():
             sys.exit(f"{name}: 결과 문항과 real.jsonl 문항이 다르다 (문항을 바꿨으면 run_baseline을 다시 돌릴 것)")
         cfg = json.loads((ROOT / "configs" / f"{name}.json").read_text(encoding="utf-8"))
         res[name] = summarize(rows, qs) | {"post_hoc": post_hoc(cfg), "retrieval_check": retrieval_check(rows, cfg)}
-    md = render(res, len(qs))
+    gold_dist = {}
+    for q in qs.values():
+        gold_dist[q.gold.label.value] = gold_dist.get(q.gold.label.value, 0) + 1
+    md = render(res, len(qs), a.label_note, gold_dist)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md, encoding="utf-8")

@@ -46,7 +46,7 @@ def main():
         sets.REAL_OUT.mkdir(parents=True, exist_ok=True)
         (sets.REAL_OUT / "real_questions.json").write_text(json.dumps(dist, ensure_ascii=False, indent=1),
                                                            encoding="utf-8")
-    print(f"시트 {len(rows)}행 → 문항 {len(qs)}개 ({'형식 확인만, 정답 없음' if a.dry else '정답 = 사람 라벨'}) → {out}")
+    print(f"시트 {len(rows)}행 → 문항 {len(qs)}개 ({'형식 확인만, 정답 없음' if a.dry else '정답 = 시트 label 칸'}) → {out}")
     for k, v in res.skipped.items():
         if v:
             print(f"  뺀 행 ({k}) {len(v)}: {', '.join(v)}")
